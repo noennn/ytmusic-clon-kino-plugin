@@ -332,11 +332,19 @@ function findHeaderTitle(data) {
   while (stack.length) {
     const o = stack.pop();
     if (!o || typeof o !== "object") continue;
-    const h = o.musicDetailHeaderRenderer;
+    const h = o.musicDetailHeaderRenderer || o.musicImmersiveHeaderRenderer;
     if (h && h.title && h.title.runs) return clean(runsText(h.title.runs));
     for (const k of Object.keys(o)) stack.push(o[k]);
   }
   return "";
+}
+
+function firstArtistArgs(songs) {
+  for (const s of songs || []) {
+    const a = s && s.open && s.open.screen && s.open.screen.args;
+    if (a && a.artist) return a;
+  }
+  return null;
 }
 
 export async function episodes(ref) {
@@ -400,8 +408,17 @@ export async function episodes(ref) {
   const data = await browseData(browseId, null);
   const songs = itemsFromData(data).filter((x) => x.kind === "music");
   const title = findHeaderTitle(data) || browseId;
+  const cover = headerThumb(data);
+  let backdrop = cover;
+  const aa = firstArtistArgs(songs);
+  if (aa && aa.artist && aa.artist !== browseId) {
+    try {
+      const adata = await browseData(aa.artist, null);
+      backdrop = headerThumb(adata) || cover;
+    } catch (e) {}
+  }
   return {
-    series: { title },
+    series: { title, poster: hiThumb(cover) || undefined, backdrop: hiThumb(backdrop) || undefined },
     episodes: songs.map((s, i) => ({
       season: 1,
       number: i + 1,
@@ -424,9 +441,25 @@ function videoIdOf(ref) {
   }
 }
 
+async function fetchVisitorData() {
+  if (visitorDataCache) return visitorDataCache;
+  try {
+    const r = await kino.fetch("https://music.youtube.com/", {
+      maxBytes: 2000000,
+      headers: { "User-Agent": UA, "Accept-Language": "es-MX,es;q=0.9" },
+    });
+    if (r.ok) {
+      const m = r.text().match(/"VISITOR_DATA":"([^"]+)"/);
+      if (m) visitorDataCache = m[1];
+    }
+  } catch (e) {}
+  return visitorDataCache || "";
+}
+
 export async function resolve(ref) {
   const videoId = videoIdOf(ref);
   if (!videoId) throw kino.error("unavailable", "no video id");
+  const vd = (await fetchVisitorData()) || visitorDataCache || "";
   const clients = [
     {
       name: "VISIONOS",
@@ -446,7 +479,7 @@ export async function resolve(ref) {
         gl: "US",
         timeZone: "UTC",
         utcOffsetMinutes: 0,
-        visitorData: visitorDataCache || undefined,
+        visitorData: vd || undefined,
       },
     },
     {
@@ -468,7 +501,7 @@ export async function resolve(ref) {
         gl: "US",
         timeZone: "UTC",
         utcOffsetMinutes: 0,
-        visitorData: visitorDataCache || undefined,
+        visitorData: vd || undefined,
       },
     },
   ];
@@ -503,10 +536,7 @@ export async function resolve(ref) {
     if (status === "LOGIN_REQUIRED") throw kino.error("unavailable", "login requerido: inicia sesión en la pantalla Cuenta");
     throw kino.error("unavailable", "sin audio disponible");
   }
-  audios.sort((a, b) => {
-    const score = (f) => (f.itag === 140 ? 0 : f.itag === 251 ? 1 : 2) - (b.itag === 140 ? 0 : b.itag === 251 ? 1 : 2);
-    return score(a) || ((b.bitrate || 0) - (a.bitrate || 0));
-  });
+  audios.sort((a, b) => (b.bitrate || 0) - (a.bitrate || 0));
   const best = audios[0];
   return {
     url: best.url,
@@ -561,7 +591,7 @@ async function trackScreen(videoId, artistBrowseId, artistName) {
     children.push({
       type: "Button",
       label: "⭐ " + (artistName || artist || "Artista"),
-      onTap: { go: { browse: { ref: artistBrowseId, title: artistName || artist || "Artista" } } },
+      onTap: { go: { screen: { route: "artist", args: { browseId: artistBrowseId } } } },
     });
   }
   children.push({
@@ -599,6 +629,14 @@ async function artistScreen(browseId) {
   const safeId = browseId.replace(/[^A-Za-z0-9._~-]+/g, "-").slice(0, 128) || "item";
   const children = [{ type: "Text", text: title, style: "h1" }];
   if (cover) children.push({ type: "Image", url: hiThumb(cover), width: 320, height: 200, borderRadius: "small" });
+  const aa = firstArtistArgs(songs);
+  if (aa && aa.artist && aa.artist !== browseId) {
+    children.push({
+      type: "Button",
+      label: "⭐ " + (aa.artistName || "Artista"),
+      onTap: { go: { screen: { route: "artist", args: { browseId: aa.artist } } } },
+    });
+  }
   children.push({
     type: "Button",
     label: "▶ Abrir",
@@ -678,7 +716,11 @@ export async function panel(context = {}) {
   } catch (e) {}
   const elements = [];
   if (artist) elements.push({ type: "section", title: "⭐ " + artist, text: "Toca para abrir su ficha con todos sus tracks." });
-  elements.push({ type: "button", key: "artist", label: "⭐ " + (artist || "Artista") });
+  const artistButton = { type: "button", key: "artist", label: "⭐ " + (artist || "Artista") };
+  if (panelArtist.browseId) {
+    artistButton.go = { screen: { route: "artist", args: { browseId: panelArtist.browseId } } };
+  }
+  elements.push(artistButton);
   if (videoId) elements.push({ type: "episodes", ref: videoId });
   return { presentation: "panel", title: "Artista y relacionados", elements };
 }
