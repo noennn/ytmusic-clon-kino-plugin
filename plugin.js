@@ -258,6 +258,12 @@ function findHeaderTitle(data) {
 
 export async function episodes(ref) {
   const browseId = String(ref || "");
+  if (/^[A-Za-z0-9_-]{11}$/.test(browseId)) {
+    return {
+      series: { title: browseId },
+      episodes: [{ season: 1, number: 1, ref: browseId, title: "Pista" }],
+    };
+  }
   const data = await browseData(browseId, null);
   const songs = itemsFromData(data).filter((x) => x.kind === "music");
   const title = findHeaderTitle(data) || browseId;
@@ -300,7 +306,8 @@ export async function resolve(ref) {
         osVersion: "26.5.23O471",
         hl: "es",
         gl: "MX",
-        platform: "MOBILE",
+        timeZone: "UTC",
+        utcOffsetMinutes: 0,
       },
     },
     videoId,
