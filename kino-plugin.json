@@ -1,0 +1,39 @@
+{
+  "id": "ytmusic-clon",
+  "name": "YouTube Music",
+  "version": "1.0.0",
+  "apiVersion": 14,
+  "entry": "plugin.js",
+  "description": "YouTube Music con login por navegador/MicroG, reproducción en segundo plano y carátula del artista de fondo",
+  "author": "community",
+  "homepage": "https://music.youtube.com",
+  "hosts": [
+    "music.youtube.com",
+    "www.youtube.com",
+    "accounts.google.com",
+    "yt3.googleusercontent.com",
+    "i.ytimg.com",
+    "googlevideo.com",
+    "*.googlevideo.com"
+  ],
+  "capabilities": [
+    "search",
+    "home",
+    "browse",
+    "episodes",
+    "resolve",
+    "screen"
+  ],
+  "screen": {
+    "label": "Cuenta"
+  },
+  "streamHosts": "any",
+  "color": "#FF0000",
+  "settings": [
+    {
+      "key": "cookieHeader",
+      "label": "Cookies de Google",
+      "type": "password"
+    }
+  ]
+}
