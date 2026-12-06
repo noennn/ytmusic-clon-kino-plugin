@@ -146,16 +146,20 @@ function rendererToItem(renderer) {
   artist = clean(artist);
   if (!title) return null;
   if (videoId) {
+    const artistBrowseM = JSON.stringify(renderer).match(/"browseId":"(UC[^"]+)"/);
+    const trackArgs = { ref: videoId };
+    if (artistBrowseM) trackArgs.artist = artistBrowseM[1];
+    if (artist) trackArgs.artistName = artist;
     const item = {
       id: videoId,
       ref: videoId,
       title,
       kind: "music",
       artist: artist || undefined,
-      poster: thumb || undefined,
+      poster: hiThumb(thumb) || undefined,
       backdrop: hiThumb(thumb) || undefined,
       ids: { youtube: videoId },
-      open: { screen: { route: "track", args: { ref: videoId } } },
+      open: { screen: { route: "track", args: trackArgs } },
     };
     if (artist) {
       item.badges = [artist.slice(0, 20)];
@@ -262,18 +266,43 @@ export async function episodes(ref) {
   if (/^[A-Za-z0-9_-]{11}$/.test(browseId)) {
     let title = "Pista";
     let thumb = "";
+    let vdAuthor = "";
     try {
       const body = webContext();
       body.videoId = browseId;
       const data = await innertube("player", body, false);
       const vd = (data && data.videoDetails) || {};
       if (vd.title) title = vd.title;
+      vdAuthor = vd.author || "";
       const thumbs = vd.thumbnail && vd.thumbnail.thumbnails;
       if (Array.isArray(thumbs) && thumbs.length) thumb = thumbs[thumbs.length - 1].url || "";
     } catch (e) {}
+    const eps = [{ season: 1, number: 1, ref: browseId, title, still: thumb || undefined }];
+    let related = [];
+    try {
+      const nbody = webContext();
+      nbody.videoId = browseId;
+      const ndata = await innertube("next", nbody, false);
+      related = itemsFromData(ndata).filter((x) => x.kind === "music" && x.ref !== browseId).slice(0, 8);
+    } catch (e) {}
+    if (!related.length) {
+      try {
+        const author = (vdAuthor || "").trim();
+        if (author) {
+          const sbody = webContext();
+          sbody.query = author;
+          sbody.params = "EgWkaHJlYXN1bHRzEGgIARAAGAA%3D";
+          const sdata = await innertube("search", sbody, false);
+          related = itemsFromData(sdata).filter((x) => x.kind === "music" && x.ref !== browseId).slice(0, 8);
+        }
+      } catch (e) {}
+    }
+    related.forEach((s, i) => {
+      eps.push({ season: 1, number: i + 2, ref: s.ref, title: s.title, still: s.poster });
+    });
     return {
       series: { title, poster: hiThumb(thumb) || undefined, backdrop: hiThumb(thumb) || undefined },
-      episodes: [{ season: 1, number: 1, ref: browseId, title, still: thumb || undefined }],
+      episodes: eps,
     };
   }
   const data = await browseData(browseId, null);
@@ -366,7 +395,7 @@ export async function resolve(ref) {
   };
 }
 
-async function trackScreen(videoId) {
+async function trackScreen(videoId, artistBrowseId, artistName) {
   let title = videoId;
   let artist = "";
   let thumb = "";
@@ -388,9 +417,25 @@ async function trackScreen(videoId) {
     related = itemsFromData(ndata).filter((x) => x.kind === "music" && x.ref !== videoId).slice(0, 8);
     if (!thumb && related.length && related[0].poster) thumb = related[0].poster;
   } catch (e) {}
+  if (!related.length && artist) {
+    try {
+      const sbody = webContext();
+      sbody.query = artist;
+      sbody.params = "EgWkaHJlYXN1bHRzEGgIARAAGAA%3D";
+      const sdata = await innertube("search", sbody, false);
+      related = itemsFromData(sdata).filter((x) => x.kind === "music" && x.ref !== videoId).slice(0, 8);
+    } catch (e) {}
+  }
   const children = [{ type: "Text", text: title, style: "h1" }];
   if (thumb) children.push({ type: "Image", url: hiThumb(thumb), width: 320, height: 200, borderRadius: "small" });
   if (artist) children.push({ type: "Text", text: "⭐ " + artist });
+  if (artistBrowseId) {
+    children.push({
+      type: "Button",
+      label: "⭐ " + (artistName || artist || "Artista"),
+      onTap: { go: { browse: { ref: artistBrowseId, title: artistName || artist || "Artista" } } },
+    });
+  }
   children.push({
     type: "Button",
     label: "▶ Reproducir",
@@ -410,7 +455,11 @@ export async function screen({ route, args } = {}) {
     (p.args && p.args.ref) ||
     (args && args.ref) ||
     ((route && route.args && route.args.ref) || "");
-  if (trackRef && /^[A-Za-z0-9_-]{11}$/.test(String(trackRef))) return await trackScreen(trackRef);
+  if (trackRef && /^[A-Za-z0-9_-]{11}$/.test(String(trackRef))) {
+    const artistId = p.artist || (p.args && p.args.artist) || (args && args.artist) || "";
+    const artistName = p.artistName || (p.args && p.args.artistName) || (args && args.artistName) || "";
+    return await trackScreen(trackRef, artistId, artistName);
+  }
   const cookie = cookieHeader();
   const children = [
     { type: "Text", text: "YouTube Music", style: "h1" },
