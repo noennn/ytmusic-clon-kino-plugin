@@ -25,8 +25,8 @@ async function innertube(path, body, useVisionos) {
     "User-Agent": useVisionos ? VISIONOS_UA : UA,
     "Content-Type": "application/json",
     "Accept": "application/json",
-    "Origin": "https://music.youtube.com",
-    "Referer": "https://music.youtube.com/",
+    "Origin": useVisionos ? "https://www.youtube.com" : "https://music.youtube.com",
+    "Referer": useVisionos ? "https://www.youtube.com/" : "https://music.youtube.com/",
     "X-YouTube-Client-Name": useVisionos ? "101" : "67",
     "X-YouTube-Client-Version": useVisionos ? "1.02" : CLIENT_VERSION,
     "X-Goog-Api-Key": key,
@@ -292,9 +292,26 @@ function videoIdOf(ref) {
   }
 }
 
+let visitorDataCache = null;
+async function visitorData() {
+  if (visitorDataCache) return visitorDataCache;
+  try {
+    const r = await kino.fetch("https://music.youtube.com/", {
+      maxBytes: 2000000,
+      headers: { "User-Agent": UA, "Accept-Language": "es-MX,es;q=0.9" },
+    });
+    if (r.ok) {
+      const m = r.text().match(/"VISITOR_DATA":"([^"]+)"/);
+      if (m) visitorDataCache = m[1];
+    }
+  } catch (e) {}
+  return visitorDataCache || "";
+}
+
 export async function resolve(ref) {
   const videoId = videoIdOf(ref);
   if (!videoId) throw kino.error("unavailable", "no video id");
+  const vd = await visitorData();
   const body = {
     context: {
       client: {
@@ -305,10 +322,11 @@ export async function resolve(ref) {
         userAgent: VISIONOS_UA,
         osName: "visionOS",
         osVersion: "26.5.23O471",
-        hl: "es",
-        gl: "MX",
+        hl: "en",
+        gl: "US",
         timeZone: "UTC",
         utcOffsetMinutes: 0,
+        visitorData: vd || undefined,
       },
     },
     videoId,

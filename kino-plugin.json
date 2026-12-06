@@ -1,7 +1,7 @@
 {
   "id": "ytmusic-clon",
   "name": "YouTube Music",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "apiVersion": 14,
   "entry": "plugin.js",
   "description": "YouTube Music con login por navegador/MicroG, reproducción en segundo plano y carátula del artista de fondo",
