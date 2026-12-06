@@ -541,15 +541,21 @@ export async function screenEvent() {
   return null;
 }
 
+let panelArtist = { browseId: "", name: "" };
+
 export async function panel(context = {}) {
   const videoId = videoIdOf(context.ref || "");
   let artist = "";
+  panelArtist = { browseId: "", name: "" };
   try {
     const body = webContext();
     body.videoId = videoId;
     const data = await innertube("player", body, false);
     const vd = (data && data.videoDetails) || {};
     artist = vd.author || "";
+    const micro = data && data.microformat && data.microformat.playerMicroformatRenderer;
+    const channelId = (micro && micro.externalChannelId) || vd.channelId || "";
+    panelArtist = { browseId: channelId, name: artist };
   } catch (e) {}
   const elements = [];
   if (artist) elements.push({ type: "section", title: "⭐ " + artist, text: "Toca para abrir su ficha con todos sus tracks." });
@@ -560,6 +566,9 @@ export async function panel(context = {}) {
 
 export async function panelAction(event, context = {}) {
   if (event && event.key === "artist") {
+    if (panelArtist.browseId) {
+      return { go: { screen: { route: "artist", args: { browseId: panelArtist.browseId } } } };
+    }
     return { go: { screen: { route: "track", args: { ref: videoIdOf(context.ref || "") } } } };
   }
   return null;
