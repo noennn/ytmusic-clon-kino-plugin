@@ -260,9 +260,20 @@ function findHeaderTitle(data) {
 export async function episodes(ref) {
   const browseId = String(ref || "");
   if (/^[A-Za-z0-9_-]{11}$/.test(browseId)) {
+    let title = "Pista";
+    let thumb = "";
+    try {
+      const body = webContext();
+      body.videoId = browseId;
+      const data = await innertube("player", body, false);
+      const vd = (data && data.videoDetails) || {};
+      if (vd.title) title = vd.title;
+      const thumbs = vd.thumbnail && vd.thumbnail.thumbnails;
+      if (Array.isArray(thumbs) && thumbs.length) thumb = thumbs[thumbs.length - 1].url || "";
+    } catch (e) {}
     return {
-      series: { title: browseId },
-      episodes: [{ season: 1, number: 1, ref: browseId, title: "Pista" }],
+      series: { title, poster: hiThumb(thumb) || undefined, backdrop: hiThumb(thumb) || undefined },
+      episodes: [{ season: 1, number: 1, ref: browseId, title, still: thumb || undefined }],
     };
   }
   const data = await browseData(browseId, null);
