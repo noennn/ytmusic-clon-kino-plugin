@@ -483,6 +483,21 @@ export async function resolve(ref) {
       },
     },
     {
+      name: "TVHTML5",
+      version: "7.20260616.12.00",
+      num: 7,
+      key: "AIzaSyA8eiZmM1FaDVjRy-df2KTyQ_vz_yYM39w",
+      ua: "Mozilla/5.0 (SMART-TV; Linux; Tizen 8.0) AppleWebkit/538.1 (KHTML, like Gecko) SamsungBrowser/4.1 TV Safari/538.1",
+      client: {
+        clientName: "TVHTML5",
+        clientVersion: "7.20260616.12.00",
+        userAgent: "Mozilla/5.0 (SMART-TV; Linux; Tizen 8.0) AppleWebkit/538.1 (KHTML, like Gecko) SamsungBrowser/4.1 TV Safari/538.1",
+        hl: "en",
+        gl: "US",
+        visitorData: vd || undefined,
+      },
+    },
+    {
       name: "ANDROID_VR",
       version: "1.65.10",
       num: 28,
@@ -505,7 +520,12 @@ export async function resolve(ref) {
       },
     },
   ];
-  let data = null;
+  const streamHeaders = {
+    "User-Agent": VISIONOS_UA,
+    "Referer": "https://www.youtube.com/",
+    "Origin": "https://www.youtube.com",
+  };
+  const candidates = [];
   let lastStatus = "";
   for (const c of clients) {
     const body = {
@@ -518,30 +538,34 @@ export async function resolve(ref) {
     try {
       const d = await innertubePlayer(body, c.name, c.version, c.num, c.ua, c.key);
       const fmts = (d && d.streamingData && d.streamingData.adaptiveFormats) || [];
-      if (fmts.some((f) => (f.mimeType || "").indexOf("audio/") === 0 && f.url)) {
-        data = d;
-        break;
-      }
-      lastStatus = (d && d.playabilityStatus && d.playabilityStatus.status) || "";
+      const audios = fmts.filter((f) => (f.mimeType || "").indexOf("audio/") === 0 && f.url);
+      audios.sort((a, b) => (b.bitrate || 0) - (a.bitrate || 0));
+      if (audios.length) candidates.push(audios[0]);
+      lastStatus = (d && d.playabilityStatus && d.playabilityStatus.status) || lastStatus;
+      if (candidates.length >= 2) break;
     } catch (e) {}
   }
-  if (!data) {
+  if (!candidates.length) {
     if (lastStatus === "LOGIN_REQUIRED") throw kino.error("unavailable", "login requerido: pega las cookies en la pantalla Cuenta");
     throw kino.error("unavailable", "sin audio disponible");
   }
-  const status = data && data.playabilityStatus ? data.playabilityStatus.status : "";
-  const formats = (data && data.streamingData && data.streamingData.adaptiveFormats) || [];
-  const audios = formats.filter((f) => (f.mimeType || "").indexOf("audio/") === 0 && f.url);
-  if (!audios.length) {
-    if (status === "LOGIN_REQUIRED") throw kino.error("unavailable", "login requerido: inicia sesión en la pantalla Cuenta");
-    throw kino.error("unavailable", "sin audio disponible");
+  let best = candidates[0];
+  for (const cand of candidates) {
+    try {
+      const r = await kino.fetch(cand.url, {
+        maxBytes: 262144,
+        headers: { ...streamHeaders, "Range": "bytes=0-262143" },
+      });
+      if (r.ok) {
+        best = cand;
+        break;
+      }
+    } catch (e) {}
   }
-  audios.sort((a, b) => (b.bitrate || 0) - (a.bitrate || 0));
-  const best = audios[0];
   return {
     url: best.url,
     mime: (best.mimeType || "audio/mp4").split(";")[0],
-    headers: { "User-Agent": VISIONOS_UA },
+    headers: streamHeaders,
     label: "Audio " + Math.round((best.bitrate || 0) / 1000) + " kbps",
   };
 }
