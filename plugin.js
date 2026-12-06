@@ -163,8 +163,6 @@ function rendererToItem(renderer) {
     };
     if (artist) {
       item.badges = [artist.slice(0, 20)];
-      item.overview = "⭐ " + artist;
-      item.genres = [artist.slice(0, 30)];
     }
     return item;
   }
@@ -175,8 +173,9 @@ function rendererToItem(renderer) {
       ref: browseId,
       title,
       kind: "series",
-      poster: thumb || undefined,
+      poster: hiThumb(thumb) || undefined,
       backdrop: hiThumb(thumb) || undefined,
+      open: { screen: { route: "artist", args: { browseId } } },
     };
   }
   return null;
@@ -448,6 +447,51 @@ async function trackScreen(videoId, artistBrowseId, artistName) {
   return { type: "SingleChildScrollView", children: [{ type: "Column", padding: 16, gap: 12, children }] };
 }
 
+async function artistScreen(browseId) {
+  const data = await browseData(browseId, null);
+  let title = findHeaderTitle(data) || "";
+  if (!title) {
+    const stack = [data];
+    while (stack.length && !title) {
+      const o = stack.pop();
+      if (!o || typeof o !== "object") continue;
+      const h = o.musicImmersiveHeaderRenderer;
+      if (h && h.title && h.title.runs) title = clean(runsText(h.title.runs));
+      for (const k of Object.keys(o)) stack.push(o[k]);
+    }
+  }
+  if (!title) title = browseId;
+  let cover = "";
+  try {
+    const stack = [data];
+    while (stack.length && !cover) {
+      const o = stack.pop();
+      if (!o || typeof o !== "object") continue;
+      const h = o.musicDetailHeaderRenderer;
+      if (h && h.thumbnail && h.thumbnail.thumbnails && h.thumbnail.thumbnails.length) {
+        cover = h.thumbnail.thumbnails[h.thumbnail.thumbnails.length - 1].url || "";
+        break;
+      }
+      for (const k of Object.keys(o)) stack.push(o[k]);
+    }
+  } catch (e) {}
+  const songs = itemsFromData(data).filter((x) => x.kind === "music");
+  if (!cover && songs.length && songs[0].poster) cover = songs[0].poster;
+  const safeId = browseId.replace(/[^A-Za-z0-9._~-]+/g, "-").slice(0, 128) || "item";
+  const children = [{ type: "Text", text: title, style: "h1" }];
+  if (cover) children.push({ type: "Image", url: hiThumb(cover), width: 320, height: 200, borderRadius: "small" });
+  children.push({
+    type: "Button",
+    label: "▶ Abrir",
+    variant: "primary",
+    onTap: { go: { title: { ref: browseId, kind: "series", id: safeId, title } } },
+  });
+  if (songs.length) {
+    children.push({ type: "titleRail", title: "Tracks", items: songs.slice(0, 12) });
+  }
+  return { type: "SingleChildScrollView", children: [{ type: "Column", padding: 16, gap: 12, children }] };
+}
+
 export async function screen({ route, args } = {}) {
   const p = (route && route.params) || {};
   const trackRef =
@@ -460,6 +504,12 @@ export async function screen({ route, args } = {}) {
     const artistName = p.artistName || (p.args && p.args.artistName) || (args && args.artistName) || "";
     return await trackScreen(trackRef, artistId, artistName);
   }
+  const browseId =
+    p.browseId ||
+    (p.args && p.args.browseId) ||
+    (args && args.browseId) ||
+    ((route && route.args && route.args.browseId) || "");
+  if (browseId) return await artistScreen(String(browseId));
   const cookie = cookieHeader();
   const children = [
     { type: "Text", text: "YouTube Music", style: "h1" },
