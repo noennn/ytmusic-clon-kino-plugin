@@ -490,3 +490,31 @@ export async function screen({ route, args } = {}) {
 export async function screenEvent() {
   return null;
 }
+
+export async function panel(context = {}) {
+  const videoId = videoIdOf(context.ref || "");
+  let artist = "";
+  try {
+    const body = webContext();
+    body.videoId = videoId;
+    const data = await innertube("player", body, false);
+    const vd = (data && data.videoDetails) || {};
+    artist = vd.author || "";
+  } catch (e) {}
+  const elements = [];
+  if (artist) elements.push({ type: "section", title: "⭐ " + artist, text: "Toca para abrir su ficha con todos sus tracks." });
+  elements.push({ type: "button", key: "artist", label: "⭐ " + (artist || "Artista") });
+  if (videoId) elements.push({ type: "episodes", ref: videoId });
+  return { presentation: "panel", title: "Artista y relacionados", elements };
+}
+
+export async function panelAction(event, context = {}) {
+  if (event && event.key === "artist") {
+    return { go: { screen: { route: "track", args: { ref: videoIdOf(context.ref || "") } } } };
+  }
+  return null;
+}
+
+export async function playerEvent() {
+  return null;
+}
