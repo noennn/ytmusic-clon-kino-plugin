@@ -277,6 +277,24 @@ export async function episodes(ref) {
       if (Array.isArray(thumbs) && thumbs.length) thumb = thumbs[thumbs.length - 1].url || "";
     } catch (e) {}
     const eps = [{ season: 1, number: 1, ref: browseId, title, still: thumb || undefined }];
+    let artistBackdrop = "";
+    try {
+      const micro = data && data.microformat && data.microformat.playerMicroformatRenderer;
+      const channelId = (micro && micro.externalChannelId) || "";
+      if (channelId) {
+        const adata = await browseData(channelId, null);
+        const stack = [adata];
+        while (stack.length && !artistBackdrop) {
+          const o = stack.pop();
+          if (!o || typeof o !== "object") continue;
+          const h = o.musicDetailHeaderRenderer;
+          if (h && h.thumbnail && h.thumbnail.thumbnails && h.thumbnail.thumbnails.length) {
+            artistBackdrop = h.thumbnail.thumbnails[h.thumbnail.thumbnails.length - 1].url || "";
+          }
+          for (const k of Object.keys(o)) stack.push(o[k]);
+        }
+      }
+    } catch (e) {}
     let related = [];
     try {
       const nbody = webContext();
@@ -300,7 +318,11 @@ export async function episodes(ref) {
       eps.push({ season: 1, number: i + 2, ref: s.ref, title: s.title, still: s.poster });
     });
     return {
-      series: { title, poster: hiThumb(thumb) || undefined, backdrop: hiThumb(thumb) || undefined },
+      series: {
+        title,
+        poster: hiThumb(thumb) || undefined,
+        backdrop: hiThumb(artistBackdrop || thumb) || undefined,
+      },
       episodes: eps,
     };
   }
@@ -426,6 +448,23 @@ async function trackScreen(videoId, artistBrowseId, artistName) {
     } catch (e) {}
   }
   const children = [{ type: "Text", text: title, style: "h1" }];
+  if (artistBrowseId) {
+    try {
+      const adata = await browseData(artistBrowseId, null);
+      const stack = [adata];
+      let artistThumb = "";
+      while (stack.length && !artistThumb) {
+        const o = stack.pop();
+        if (!o || typeof o !== "object") continue;
+        const h = o.musicDetailHeaderRenderer;
+        if (h && h.thumbnail && h.thumbnail.thumbnails && h.thumbnail.thumbnails.length) {
+          artistThumb = h.thumbnail.thumbnails[h.thumbnail.thumbnails.length - 1].url || "";
+        }
+        for (const k of Object.keys(o)) stack.push(o[k]);
+      }
+      if (artistThumb) children.push({ type: "Image", url: hiThumb(artistThumb), width: 320, height: 200, borderRadius: "small" });
+    } catch (e) {}
+  }
   if (thumb) children.push({ type: "Image", url: hiThumb(thumb), width: 320, height: 200, borderRadius: "small" });
   if (artist) children.push({ type: "Text", text: "⭐ " + artist });
   if (artistBrowseId) {
