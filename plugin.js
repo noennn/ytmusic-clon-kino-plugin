@@ -337,18 +337,15 @@ export async function screen() {
       type: "Text",
       text: cookie
         ? "Cuenta vinculada (cookies guardadas). La música suena en segundo plano y la carátula del artista se usa de fondo en el reproductor."
-        : "Sin cuenta. Toca «Iniciar sesión con Google»: se abre el navegador del sistema (MicroG en Fire TV, sin WebView). Entra con tu Google y luego pega las cookies en Ajustes del plugin (campo «Cookies»).",
+        : "Sin cuenta. Escanea el QR con tu celular, inicia sesión con tu Google ahí (MicroG/navegador del celular) y pega las cookies en Ajustes del plugin (campo «Cookies»).",
     },
     {
-      type: "Button",
-      label: "Iniciar sesión con Google (MicroG)",
-      variant: "primary",
-      onTap: { go: { url: { href: "https://accounts.google.com/ServiceLogin?continue=https%3A%2F%2Fmusic.youtube.com" } } },
+      type: "Text",
+      text: "Kino no abre el navegador en el TV (muestra un QR). Inicia sesión con Google desde tu celular o con MicroG y pega las cookies (SID, SAPISID, __Secure-3PSID) en Ajustes del plugin, campo «Cookies».",
     },
     {
-      type: "Button",
-      label: "Abrir YouTube Music",
-      onTap: { go: { url: { href: "https://music.youtube.com/" } } },
+      type: "QrImage",
+      value: "https://accounts.google.com/ServiceLogin?continue=https%3A%2F%2Fmusic.youtube.com",
     },
     {
       type: "Text",
