@@ -18,6 +18,8 @@ function cookieHeader() {
   }
 }
 
+let visitorDataCache = "";
+
 async function innertube(path, body, useVisionos) {
   const key = useVisionos ? VISIONOS_KEY : WEB_KEY;
   const host = useVisionos ? "https://www.youtube.com" : "https://music.youtube.com";
@@ -41,6 +43,40 @@ async function innertube(path, body, useVisionos) {
     body: JSON.stringify(body),
   });
   if (!r.ok) throw kino.error("unavailable", path + " http " + r.status);
+  let data;
+  try {
+    data = r.json();
+  } catch (e) {
+    data = JSON.parse(r.text());
+  }
+  try {
+    const vd = data && data.responseContext && data.responseContext.visitorData;
+    if (vd) visitorDataCache = vd;
+  } catch (e) {}
+  return data;
+}
+
+async function innertubePlayer(body, clientName, clientVersion, clientNum, ua, key) {
+  const headers = {
+    "User-Agent": ua,
+    "Content-Type": "application/json",
+    "Accept": "application/json",
+    "Origin": "https://www.youtube.com",
+    "Referer": "https://www.youtube.com/",
+    "X-YouTube-Client-Name": String(clientNum),
+    "X-YouTube-Client-Version": clientVersion,
+    "X-Goog-Api-Key": key,
+    "Accept-Language": "en-US,en;q=0.9",
+  };
+  const cookie = cookieHeader();
+  if (cookie) headers["Cookie"] = cookie;
+  const r = await kino.fetch("https://www.youtube.com/youtubei/v1/player?key=" + key + "&prettyPrint=false", {
+    method: "POST",
+    maxBytes: 2000000,
+    headers,
+    body: JSON.stringify(body),
+  });
+  if (!r.ok) throw kino.error("unavailable", "player http " + r.status);
   try {
     return r.json();
   } catch (e) {
@@ -213,30 +249,57 @@ async function browseData(browseId, continuation) {
   return await innertube("browse", body, false);
 }
 
+const artistThumbCache = new Map();
+
+async function enrichArtistBackdrops(items) {
+  const byArtist = new Map();
+  for (const it of items || []) {
+    const aid = it && it.open && it.open.screen && it.open.screen.args && it.open.screen.args.artist;
+    if (!aid) continue;
+    if (!byArtist.has(aid)) byArtist.set(aid, []);
+    byArtist.get(aid).push(it);
+  }
+  let n = 0;
+  for (const [aid, list] of byArtist) {
+    if (n >= 3) break;
+    n++;
+    try {
+      let thumb = artistThumbCache.get(aid) || "";
+      if (!thumb) {
+        const adata = await browseData(aid, null);
+        thumb = headerThumb(adata);
+        if (thumb) artistThumbCache.set(aid, thumb);
+      }
+      if (thumb) for (const it of list) it.backdrop = hiThumb(thumb);
+    } catch (e) {}
+  }
+  return items;
+}
+
 export async function search(query) {
   const q = query && typeof query === "object" ? query.q : query;
   const term = q ? String(q).trim() : "";
   if (!term) {
     const data = await browseData("FEmusic_home", null);
-    return itemsFromData(data).slice(0, 24);
+    return await enrichArtistBackdrops(itemsFromData(data).slice(0, 24));
   }
   const body = webContext();
   body.query = term;
   body.params = "EgWkaHJlYXN1bHRzEGgIARAAGAA%3D";
   const data = await innertube("search", body, false);
-  return itemsFromData(data);
+  return await enrichArtistBackdrops(itemsFromData(data));
 }
 
 export async function home() {
   const rows = [];
   try {
     const data = await browseData("FEmusic_home", null);
-    const items = itemsFromData(data).slice(0, 24);
+    const items = await enrichArtistBackdrops(itemsFromData(data).slice(0, 24));
     if (items.length) rows.push({ id: "home", title: "Inicio", ref: "FEmusic_home", items });
   } catch (e) {}
   try {
     const data = await browseData("FEmusic_charts", null);
-    const items = itemsFromData(data).filter((x) => x.kind === "music").slice(0, 24);
+    const items = await enrichArtistBackdrops(itemsFromData(data).filter((x) => x.kind === "music").slice(0, 24));
     if (items.length) rows.push({ id: "charts", title: "Popular", ref: "FEmusic_charts", items });
   } catch (e) {}
   return rows;
@@ -245,7 +308,7 @@ export async function home() {
 export async function browse(ref, cursor) {
   const browseId = String(ref || "FEmusic_home");
   const data = await browseData(browseId.replace(/^.*browseId=/, ""), cursor || null);
-  return { items: itemsFromData(data), next: continuationOf(data) };
+  return { items: await enrichArtistBackdrops(itemsFromData(data)), next: continuationOf(data) };
 }
 
 function headerThumb(data) {
@@ -361,28 +424,16 @@ function videoIdOf(ref) {
   }
 }
 
-let visitorDataCache = null;
-async function visitorData() {
-  if (visitorDataCache) return visitorDataCache;
-  try {
-    const r = await kino.fetch("https://music.youtube.com/", {
-      maxBytes: 2000000,
-      headers: { "User-Agent": UA, "Accept-Language": "es-MX,es;q=0.9" },
-    });
-    if (r.ok) {
-      const m = r.text().match(/"VISITOR_DATA":"([^"]+)"/);
-      if (m) visitorDataCache = m[1];
-    }
-  } catch (e) {}
-  return visitorDataCache || "";
-}
-
 export async function resolve(ref) {
   const videoId = videoIdOf(ref);
   if (!videoId) throw kino.error("unavailable", "no video id");
-  const vd = await visitorData();
-  const body = {
-    context: {
+  const clients = [
+    {
+      name: "VISIONOS",
+      version: "1.02",
+      num: 101,
+      key: VISIONOS_KEY,
+      ua: VISIONOS_UA,
       client: {
         clientName: "VISIONOS",
         clientVersion: "1.02",
@@ -395,15 +446,56 @@ export async function resolve(ref) {
         gl: "US",
         timeZone: "UTC",
         utcOffsetMinutes: 0,
-        visitorData: vd || undefined,
+        visitorData: visitorDataCache || undefined,
       },
     },
-    videoId,
-    playbackContext: { contentPlaybackContext: { vis: 0, splay: false, lactMilliseconds: "-1" } },
-    racyCheckOk: true,
-    contentCheckOk: true,
-  };
-  const data = await innertube("player", body, true);
+    {
+      name: "ANDROID_VR",
+      version: "1.65.10",
+      num: 28,
+      key: "AIzaSyA8eiZmM1FaDVjRy-df2KTyQ_vz_yYM39w",
+      ua: "com.google.android.apps.youtube.vr.oculus/1.65.10 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip",
+      client: {
+        clientName: "ANDROID_VR",
+        clientVersion: "1.65.10",
+        deviceMake: "Oculus",
+        deviceModel: "Quest 3",
+        osName: "Android",
+        osVersion: "12L",
+        androidSdkVersion: 32,
+        userAgent: "com.google.android.apps.youtube.vr.oculus/1.65.10 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip",
+        hl: "en",
+        gl: "US",
+        timeZone: "UTC",
+        utcOffsetMinutes: 0,
+        visitorData: visitorDataCache || undefined,
+      },
+    },
+  ];
+  let data = null;
+  let lastStatus = "";
+  for (const c of clients) {
+    const body = {
+      context: { client: c.client },
+      videoId,
+      playbackContext: { contentPlaybackContext: { vis: 0, splay: false, lactMilliseconds: "-1" } },
+      racyCheckOk: true,
+      contentCheckOk: true,
+    };
+    try {
+      const d = await innertubePlayer(body, c.name, c.version, c.num, c.ua, c.key);
+      const fmts = (d && d.streamingData && d.streamingData.adaptiveFormats) || [];
+      if (fmts.some((f) => (f.mimeType || "").indexOf("audio/") === 0 && f.url)) {
+        data = d;
+        break;
+      }
+      lastStatus = (d && d.playabilityStatus && d.playabilityStatus.status) || "";
+    } catch (e) {}
+  }
+  if (!data) {
+    if (lastStatus === "LOGIN_REQUIRED") throw kino.error("unavailable", "login requerido: pega las cookies en la pantalla Cuenta");
+    throw kino.error("unavailable", "sin audio disponible");
+  }
   const status = data && data.playabilityStatus ? data.playabilityStatus.status : "";
   const formats = (data && data.streamingData && data.streamingData.adaptiveFormats) || [];
   const audios = formats.filter((f) => (f.mimeType || "").indexOf("audio/") === 0 && f.url);
