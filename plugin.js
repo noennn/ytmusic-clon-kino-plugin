@@ -155,6 +155,7 @@ function rendererToItem(renderer) {
       poster: thumb || undefined,
       backdrop: hiThumb(thumb) || undefined,
       ids: { youtube: videoId },
+      open: { screen: { route: "track", args: { ref: videoId } } },
     };
     if (artist) {
       item.badges = [artist.slice(0, 20)];
@@ -336,7 +337,51 @@ export async function resolve(ref) {
   };
 }
 
-export async function screen() {
+async function trackScreen(videoId) {
+  let title = videoId;
+  let artist = "";
+  let thumb = "";
+  try {
+    const pbody = webContext();
+    pbody.videoId = videoId;
+    const pdata = await innertube("player", pbody, false);
+    const vd = (pdata && pdata.videoDetails) || {};
+    title = vd.title || title;
+    artist = vd.author || "";
+    const thumbs = vd.thumbnail && vd.thumbnail.thumbnails;
+    if (Array.isArray(thumbs) && thumbs.length) thumb = thumbs[thumbs.length - 1].url || "";
+  } catch (e) {}
+  let related = [];
+  try {
+    const nbody = webContext();
+    nbody.videoId = videoId;
+    const ndata = await innertube("next", nbody, false);
+    related = itemsFromData(ndata).filter((x) => x.kind === "music" && x.ref !== videoId).slice(0, 8);
+    if (!thumb && related.length && related[0].poster) thumb = related[0].poster;
+  } catch (e) {}
+  const children = [{ type: "Text", text: title, style: "h1" }];
+  if (thumb) children.push({ type: "Image", url: hiThumb(thumb), width: 320, height: 200, borderRadius: "small" });
+  if (artist) children.push({ type: "Text", text: "⭐ " + artist });
+  children.push({
+    type: "Button",
+    label: "▶ Reproducir",
+    variant: "primary",
+    onTap: { go: { title: { ref: videoId, kind: "music", id: videoId, title } } },
+  });
+  if (related.length) {
+    children.push({ type: "titleRail", title: "Tracks relacionados", items: related });
+  }
+  return { type: "SingleChildScrollView", children: [{ type: "Column", padding: 16, gap: 12, children }] };
+}
+
+export async function screen({ route, args } = {}) {
+  const p = (route && route.params) || {};
+  const trackRef =
+    p.ref ||
+    (p.args && p.args.ref) ||
+    (args && args.ref) ||
+    ((route && route.args && route.args.ref) || "");
+  if (trackRef && /^[A-Za-z0-9_-]{11}$/.test(String(trackRef))) return await trackScreen(trackRef);
   const cookie = cookieHeader();
   const children = [
     { type: "Text", text: "YouTube Music", style: "h1" },
